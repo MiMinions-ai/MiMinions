@@ -20,6 +20,7 @@ Work in progress toward the next release.
 
 ### Changed
 
+- A failed MCP tool call (`isError`, or a call that raises) is now reported as a failed execution instead of a successful one.
 - **Breaking:** consolidated execution sessions under `miminions tool`, renamed direct tool invocation to `tool execute`, renamed the gateway runtime command to `gateway start`, and renamed immediate cron invocation to `gateway cron exec`. The former `execution`, `tool run`, `gateway run`, and `gateway cron run` paths have been removed.
 
 ## [0.4.1] - 2026-08-26

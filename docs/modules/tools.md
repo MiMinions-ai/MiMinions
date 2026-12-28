@@ -210,6 +210,11 @@ from miminions.core.tool.mcp_adapter import MCPToolAdapter
     them inside `await agent.run(...)`. MCP support is built in — the `mcp`
     package is a core dependency of `miminions`, so no extra install is needed.
 
+!!! note "When an MCP tool fails"
+    `tool.arun(...)` returns `{"ok": False, "error": {"type", "message"}}`. Through
+    the agent, the failure behaves like any other tool error: `execute_async`
+    returns `ExecutionStatus.ERROR` and `execute_tool_async` raises.
+
 ## `ToolSchema`
 
 `GenericTool.schema` returns the public `ToolSchema` **dataclass** from

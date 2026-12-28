@@ -22,7 +22,7 @@ from ..tool.default import (
     CLI_RUN_COMMAND_NAME,
     cli_run_command_tool,
 )
-from ..tool.mcp_adapter import MCPToolAdapter
+from ..tool.mcp_adapter import MCPTool, MCPToolAdapter
 from .memory.base import BaseMemory
 from ...utils.chunker import TextChunker
 
@@ -283,7 +283,11 @@ class Minion:
         if inspect.iscoroutinefunction(tool.func):
             @wraps(tool.func)
             async def func(**kwargs):
-                return await tool.arun(**kwargs)
+                result = await tool.arun(**kwargs)
+                if isinstance(tool, MCPTool) and isinstance(result, dict) and result.get("ok") is False:
+                    # Raise so a failed MCP call is handled like any other failing tool.
+                    raise RuntimeError(result["error"]["message"])
+                return result
         else:
             @wraps(tool.func)
             def func(**kwargs):

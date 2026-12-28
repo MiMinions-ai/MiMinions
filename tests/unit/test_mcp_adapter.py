@@ -11,8 +11,13 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from mcp.types import CallToolResult, TextContent
+from pydantic_ai.messages import ToolReturnPart
+from pydantic_ai.models.test import TestModel
 
+from miminions.core.agent import create_minion
 from miminions.core.tool.mcp_adapter import MCPTool, MCPToolAdapter
+from miminions.core.tool.schemas import ExecutionStatus
 
 # -----------------------------
 # Fixtures (mock MCP-like objects)
@@ -24,6 +29,7 @@ def make_mock_result():
     def _make(texts):
         result = MagicMock()
         result.content = [MagicMock(text=t) for t in texts]
+        result.isError = False
         return result
     return _make
 
@@ -139,6 +145,58 @@ async def test_convert_mcp_tool_to_generic_error_returns_ok_false_and_error_info
     assert out["ok"] is False, f"expect after calling tool.arun(), the output['ok'] to be False, got {out['ok']}"
     assert out["error"]["type"] == "RuntimeError", f"expect the output['error']['type'] to be 'RuntimeError', got {out['error']['type']}"
     assert "boom" in out["error"]["message"], f"expect the output['error']['message'] to contain 'boom', got {out['error']['message']}"
+
+
+async def _convert_tool_returning(mock_mcp_tool, **call_tool):
+    """Convert a mock MCP tool whose session.call_tool behaves as given."""
+    adapter = MCPToolAdapter()
+    session = MagicMock()
+    session.call_tool = AsyncMock(**call_tool)
+    adapter.sessions["serverA"] = session
+    return await adapter.convert_mcp_tool_to_generic(mock_mcp_tool, "serverA")
+
+
+def _error_result(*texts):
+    return CallToolResult(content=[TextContent(type="text", text=t) for t in texts], isError=True)
+
+
+@pytest.mark.parametrize(("texts", "target_value"), [
+    (["disk full"], "disk full"),
+    (["disk full", "retry later"], "disk full\nretry later"),
+    ([], "MCP tool 'my_tool' failed"),
+])
+async def test_is_error_result_returns_ok_false_with_server_message(mock_mcp_tool, texts, target_value):
+    raw = _error_result(*texts)
+    tool = await _convert_tool_returning(mock_mcp_tool, return_value=raw)
+
+    out = await tool.arun(query="hi")
+    assert out["ok"] is False, f"expect an isError result gives output['ok'] False, got {out['ok']}"
+    assert out["error"] == {"type": "MCPToolError", "message": target_value}, (
+        f"expect output['error'] to carry the server message '{target_value}', got {out['error']}"
+    )
+    assert out["raw"] is raw, f"expect the raw MCP result is kept for debugging, got {out['raw']}"
+
+
+@pytest.mark.parametrize("call_tool", [
+    {"return_value": _error_result("disk full")},
+    {"side_effect": RuntimeError("disk full")},
+], ids=["is_error_result", "call_raises"])
+async def test_failed_mcp_call_is_a_failed_execution(mock_mcp_tool, call_tool):
+    model = TestModel(call_tools=["my_tool"])
+    minion = create_minion("Errors", model=model)
+    minion.add_tool(await _convert_tool_returning(mock_mcp_tool, **call_tool))
+
+    result = await minion.execute_async("my_tool", query="hi")
+    assert result.status == ExecutionStatus.ERROR, f"expect a failed MCP call has status ERROR, got {result.status}"
+    assert result.error == "disk full", f"expect the execution error to be 'disk full', got {result.error}"
+
+    with pytest.raises(RuntimeError, match="disk full"):
+        await minion.execute_tool_async("my_tool", query="hi")
+
+    await minion.run("hello")
+    returned = [p.content for m in minion._last_messages for p in m.parts if isinstance(p, ToolReturnPart)]
+    target_value = [{"status": "error", "error": "disk full"}]
+    assert returned == target_value, f"expect the model is told about the failure as {target_value}, got {returned}"
 
 
 @pytest.mark.asyncio
