@@ -22,6 +22,10 @@ Work in progress toward the next release.
 
 - **Breaking:** consolidated execution sessions under `miminions tool`, renamed direct tool invocation to `tool execute`, renamed the gateway runtime command to `gateway start`, and renamed immediate cron invocation to `gateway cron exec`. The former `execution`, `tool run`, `gateway run`, and `gateway cron run` paths have been removed.
 
+### Fixed
+
+- MCP tools, and `**kwargs` tools registered with an explicit schema, now reach the model with their real parameter schema instead of an empty one.
+
 ## [0.4.1] - 2026-08-26
 
 Latest published release on PyPI.

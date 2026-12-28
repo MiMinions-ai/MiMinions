@@ -75,6 +75,12 @@ def _extract_schema(func: Callable) -> ToolSchema:
     return ToolSchema(parameters=params)
 
 
+def _accepts_only_kwargs(func: Callable) -> bool:
+    """True when the signature is just ``**kwargs`` and so says nothing about the parameters."""
+    params = list(inspect.signature(func).parameters.values())
+    return len(params) == 1 and params[0].kind is inspect.Parameter.VAR_KEYWORD
+
+
 class RegisteredTool:
     """Internal tool wrapper for direct execution."""
     def __init__(self, definition: ToolDefinition, func: Callable):
@@ -223,6 +229,7 @@ class Minion:
     def register_tool(self, name: str, description: str, func: Callable, schema: Optional[ToolSchema] = None,
                       *, enabled: Optional[Callable[[], bool]] = None) -> ToolDefinition:
         """Register a tool with the agent."""
+        use_given_schema = schema is not None and _accepts_only_kwargs(func)
         schema = schema or _extract_schema(func)
         definition = ToolDefinition(name=name, description=description, schema=schema)
         if name in self._tools:
@@ -244,13 +251,19 @@ class Minion:
                 # cancelling other calls in the same parallel batch.
                 return {"status": "error", "error": str(exc)}
 
-        pydantic_ai_tool = Tool(
-            _llm_tool_adapter,
-            name=name,
-            description=description,
-            takes_ctx=False,
-            prepare=(lambda _ctx, definition: definition if enabled() else None) if enabled else None,
-        )
+        prepare = (lambda _ctx, definition: definition if enabled() else None) if enabled else None
+        if use_given_schema:
+            # e.g. MCP tools: pydantic_ai would infer an empty schema from **kwargs.
+            pydantic_ai_tool = Tool.from_schema(_llm_tool_adapter, name, description, schema.to_json_schema())
+            pydantic_ai_tool.prepare = prepare
+        else:
+            pydantic_ai_tool = Tool(
+                _llm_tool_adapter,
+                name=name,
+                description=description,
+                takes_ctx=False,
+                prepare=prepare,
+            )
         self._pydantic_ai_tools.append(pydantic_ai_tool)
         
         return definition
