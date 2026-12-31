@@ -148,6 +148,11 @@ class MCPToolAdapter:
             session = self.sessions[server_name]
             try:
                 result = await session.call_tool(tool_name, arguments=kwargs)
+                if result.isError:
+                    # The server ran the tool and it failed; call_tool() does not raise for this.
+                    texts = [item.text for item in result.content if hasattr(item, "text")]
+                    message = "\n".join(texts) or f"MCP tool '{tool_name}' failed"
+                    return {"ok": False, "error": {"type": "MCPToolError", "message": message}, "raw": result}
                 extracted = self._extract_result(result)
                 return {"ok": True, "result": extracted, "raw": result}
             except Exception as e:
