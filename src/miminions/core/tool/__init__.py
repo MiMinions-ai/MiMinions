@@ -44,6 +44,9 @@ class GenericTool:
         required: list[str] = []
 
         for param_name, param in sig.parameters.items():
+            if param.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD):
+                continue  # *args/**kwargs are not parameters a caller can name
+
             param_type = param.annotation
             if param_type == inspect.Parameter.empty:
                 param_type = str  # Default to string if no annotation
